@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <div class="container layout">
+    <div class="container layout" id="mood-app">
       <main>
         <section>
           <h2>Відмітити настрій</h2>
@@ -59,42 +59,55 @@
         <section>
           <h2>Історія записів</h2>
 
+          <!-- MoodEntry і v-for замінили ручний рендер історії з практикуму 7. -->
           <div class="cards" id="mood-history">
-            <article class="card mood-great">
-              <h3><time datetime="2026-09-15">15 вересня 2026</time></h3>
-              <p class="card__mood">Настрій: чудовий</p>
-              <p>Крутий день.</p>
-            </article>
-
-            <article class="card mood-neutral">
-              <h3><time datetime="2026-09-14">14 вересня 2026</time></h3>
-              <p class="card__mood">Настрій: нейтральний</p>
-              <p>Спокійний день без особливих подій.</p>
-            </article>
-
-            <article class="card mood-bad">
-              <h3><time datetime="2026-09-13">13 вересня 2026</time></h3>
-              <p class="card__mood">Настрій: поганий</p>
-              <p>Багато завдань і мало сну.</p>
-            </article>
+            <mood-entry
+              v-for="entry in moodEntries"
+              :key="entry.id"
+              :date="entry.date"
+              :mood="entry.mood"
+              :note="entry.note"
+              :class="moodClass(entry.mood)"
+              @change-mood="updateMood(entry.id, $event)"
+            ></mood-entry>
           </div>
         </section>
 
         <section>
           <h2>Записи з сервера</h2>
 
-          <button type="button" class="refresh-button" id="api-refresh">Оновити</button>
-          <p class="loader" id="api-loader" hidden>Завантаження записів…</p>
-          <p id="api-status" role="status"></p>
-          <p class="api-error" id="api-error" role="alert" hidden></p>
-          <div class="cards" id="api-entries"></div>
+          <button
+            type="button"
+            class="refresh-button"
+            id="api-refresh"
+            :disabled="apiLoading"
+            @click="loadData"
+          >
+            Оновити
+          </button>
+          <p class="loader" id="api-loader" :hidden="!apiLoading">Завантаження записів…</p>
+          <p id="api-status" role="status">{{ apiStatus }}</p>
+          <p class="api-error" id="api-error" role="alert" :hidden="!apiError">{{ apiError }}</p>
+          <div class="cards" id="api-entries" :aria-busy="apiLoading ? 'true' : null">
+            <article
+              v-for="entry in apiEntries"
+              :key="entry.id"
+              class="card"
+              :class="moodClass(entry.mood)"
+              :data-mood="entry.mood"
+            >
+              <h3>{{ entry.date }}</h3>
+              <p v-if="entry.author" class="card__mood">{{ entry.author }}</p>
+              <p>{{ entry.note }}</p>
+            </article>
+          </div>
         </section>
       </main>
 
       <aside>
         <h2>Короткий підсумок</h2>
-        <p id="entries-count">Усього записів: 3</p>
-        <p id="avg-mood">Середній настрій: —</p>
+        <p id="entries-count">Усього записів: {{ moodEntries.length }}</p>
+        <p id="avg-mood">Середній настрій: {{ averageMoodSummary }}</p>
         <h3>Шкала настрою</h3>
         <ul class="mood-scale">
           <li class="mood-great">Чудовий: 1 день</li>
@@ -116,6 +129,7 @@
       </div>
     </footer>
 
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js" defer></script>
     <script src="js/script.js" defer></script>
   </body>
 </html>
