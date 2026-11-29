@@ -27,7 +27,7 @@
 
           <form class="mood-form" id="mood-form">
             <label for="mood-date">Дата</label>
-            <input type="date" id="mood-date" name="date" required />
+            <input type="date" id="mood-date" name="date" :readonly="entriesBusy" required />
 
             <label for="mood-level">Настрій (1–5)</label>
             <input
@@ -37,6 +37,7 @@
               min="1"
               max="5"
               step="1"
+              :readonly="entriesBusy"
               required
             />
 
@@ -47,17 +48,22 @@
               name="note"
               maxlength="200"
               aria-describedby="note-counter"
+              :readonly="entriesBusy"
             />
             <p class="char-counter" id="note-counter" aria-live="polite">
               Залишилось символів: 200
             </p>
 
-            <button type="submit">Зберегти запис</button>
+            <button type="submit" :disabled="entriesDisabled">Зберегти запис</button>
           </form>
         </section>
 
         <section>
           <h2>Історія записів</h2>
+
+          <p v-if="entriesError" role="alert">{{ entriesError }}</p>
+          <p v-else-if="!entriesReady" role="status">Завантаження історії…</p>
+          <p v-else-if="moodEntries.length === 0">Записів ще немає.</p>
 
           <!-- MoodEntry і v-for замінили ручний рендер історії з практикуму 7. -->
           <div class="cards" id="mood-history">
@@ -67,8 +73,10 @@
               :date="entry.date"
               :mood="entry.mood"
               :note="entry.note"
+              :disabled="entriesDisabled"
               :class="moodClass(entry.mood)"
               @change-mood="updateMood(entry.id, $event)"
+              @delete-entry="removeEntry(entry.id)"
             ></mood-entry>
           </div>
         </section>
@@ -110,14 +118,14 @@
         <p id="avg-mood">Середній настрій: {{ averageMoodSummary }}</p>
         <h3>Шкала настрою</h3>
         <ul class="mood-scale">
-          <li class="mood-great">Чудовий: 1 день</li>
-          <li class="mood-good">Добрий: 0 днів</li>
-          <li class="mood-neutral">Нейтральний: 1 день</li>
-          <li class="mood-bad">Поганий: 1 день</li>
-          <li class="mood-awful">Жахливий: 0 днів</li>
+          <li v-for="level in moodScale" :key="level.mood" :class="moodClass(level.mood)">
+            {{ level.label }}: {{ level.count }}
+          </li>
         </ul>
         <p>
-          Останній запис: <time datetime="2026-09-15">15 вересня 2026</time>
+          Останній запис:
+          <time v-if="lastEntryDate" :datetime="lastEntryDate">{{ lastEntryDate }}</time>
+          <span v-else>—</span>
         </p>
       </aside>
     </div>

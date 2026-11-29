@@ -3,6 +3,142 @@
 // Адреса мок-API: коментарі JSONPlaceholder трактуємо як записи настрою
 // (name — заголовок запису, body — текст нотатки, email — автор)
 const API_URL = "https://jsonplaceholder.typicode.com/comments?postId=1";
+const MOOD_ENTRIES_STORAGE_KEY = "moodEntries";
+const MOOD_MIGRATED_KEY = "moodEntriesMigrated";
+const MOOD_DB_NAME = "MoodTrackerDB";
+const MOOD_DB_VERSION = 1;
+const MOOD_STORE_NAME = "moodEntries";
+
+/**
+ * @typedef {object} MoodEntryData
+ * @property {number} id Унікальний послідовний номер запису.
+ * @property {string} date Дата у форматі YYYY-MM-DD.
+ * @property {number} mood Ціла оцінка настрою від 1 до 5.
+ * @property {string} note Текст нотатки, який може бути порожнім.
+ */
+
+/** @returns {MoodEntryData[]} */
+function loadFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(MOOD_ENTRIES_STORAGE_KEY);
+    if (raw === null) {
+      return [];
+    }
+
+    const items = JSON.parse(raw);
+    if (!Array.isArray(items)) {
+      throw new TypeError("Очікувався масив записів настрою.");
+    }
+
+    const ids = new Set();
+    for (const item of items) {
+      if (
+        !item ||
+        !Number.isSafeInteger(item.id) ||
+        item.id < 1 ||
+        ids.has(item.id) ||
+        typeof item.date !== "string" ||
+        !Number.isInteger(item.mood) ||
+        item.mood < 1 ||
+        item.mood > 5 ||
+        typeof item.note !== "string"
+      ) {
+        throw new TypeError("Збережений запис настрою має неправильні поля або повторний ID.");
+      }
+      ids.add(item.id);
+    }
+    return items;
+  } catch (error) {
+    console.error("Не вдалося прочитати записи настрою з localStorage:", error);
+    return [];
+  }
+}
+
+class MoodDatabaseOpenError extends Error {
+  constructor(cause) {
+    super(
+      "Не вдалося відкрити сховище історії (IndexedDB). Перевірте, чи браузер дозволяє локальне зберігання для цієї сторінки, і перезавантажте її.",
+      { cause }
+    );
+    this.name = "MoodDatabaseOpenError";
+  }
+}
+
+// Відкриває базу й створює сховище з автоматичними ID під час оновлення схеми.
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(MOOD_DB_NAME, MOOD_DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(MOOD_STORE_NAME)) {
+        db.createObjectStore(MOOD_STORE_NAME, { keyPath: "id", autoIncrement: true });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }).catch((error) => {
+    throw new MoodDatabaseOpenError(error);
+  });
+}
+
+// Чекаємо завершення всієї транзакції, перш ніж оновлювати історію.
+async function withMoodStore(mode, operation) {
+  const db = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(MOOD_STORE_NAME, mode);
+      transaction.onabort = () => reject(transaction.error);
+
+      const request = operation(transaction.objectStore(MOOD_STORE_NAME));
+      transaction.oncomplete = () => resolve(request?.result);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// Додає запис і повертає ID, який IndexedDB генерує, якщо його не передано.
+function addItem(item) {
+  return withMoodStore("readwrite", (store) => store.add(item));
+}
+
+// Читає всі записи історії в транзакції лише для читання.
+function getAllItems() {
+  return withMoodStore("readonly", (store) => store.getAll());
+}
+
+// Зберігає зміни запису за його поточним ID.
+function updateItem(item) {
+  return withMoodStore("readwrite", (store) => store.put(item));
+}
+
+// Видаляє зі сховища запис за його ID.
+function deleteItem(id) {
+  return withMoodStore("readwrite", (store) => store.delete(id));
+}
+
+// Переносить записи з localStorage в порожнє сховище й позначає міграцію завершеною.
+async function migrateLocalStorage() {
+  const items = loadFromLocalStorage();
+  if (items.length === 0 || localStorage.getItem(MOOD_MIGRATED_KEY) === "true") {
+    return;
+  }
+
+  // Перевірка й перенесення в одній транзакції, щоб паралельні запуски не дублювали дані.
+  await withMoodStore("readwrite", (store) => {
+    const count = store.count();
+    count.onsuccess = () => {
+      if (count.result === 0) {
+        for (const item of items) {
+          store.add(item);
+        }
+      }
+    };
+  });
+
+  localStorage.setItem(MOOD_MIGRATED_KEY, "true");
+}
 
 console.log("script.js підключено");
 
@@ -64,8 +200,9 @@ const MoodEntry = {
       validator: (value) => Number.isInteger(value) && value >= 1 && value <= 5,
     },
     note: { type: String, required: true },
+    disabled: Boolean,
   },
-  emits: ["change-mood"],
+  emits: ["change-mood", "delete-entry"],
   computed: {
     emoji() {
       return ["😣", "🙁", "😐", "🙂", "😄"][this.mood - 1];
@@ -85,10 +222,19 @@ const MoodEntry = {
       <p>{{ note }}</p>
       <label class="card__rating">
         Змінити оцінку
-        <select :value="mood" @change="changeMood">
+        <select :value="mood" :disabled="disabled" @change="changeMood">
           <option v-for="rating in 5" :key="rating" :value="rating">{{ rating }}</option>
         </select>
       </label>
+      <button
+        type="button"
+        class="card__delete"
+        :disabled="disabled"
+        :aria-label="'Видалити запис за ' + date"
+        @click="$emit('delete-entry')"
+      >
+        Видалити запис
+      </button>
     </article>
   `,
 };
@@ -97,15 +243,10 @@ const moodApp = Vue.createApp({
   components: { MoodEntry },
   data() {
     return {
-      moodEntries: [
-        { id: 1, date: "2026-09-09", mood: 4, note: "Продуктивний день, встиг усе заплановане." },
-        { id: 2, date: "2026-09-10", mood: 3, note: "Нічого особливого не сталося." },
-        { id: 3, date: "2026-09-11", mood: 5, note: "Зустрівся з друзями, чудовий вечір." },
-        { id: 4, date: "2026-09-12", mood: 1, note: "Погано спав і посварився через дрібницю." },
-        { id: 5, date: "2026-09-13", mood: 2, note: "Багато завдань і мало сну." },
-        { id: 6, date: "2026-09-14", mood: 3, note: "Спокійний день без особливих подій." },
-        { id: 7, date: "2026-09-15", mood: 5, note: "Крутий день." },
-      ],
+      moodEntries: [],
+      entriesBusy: true,
+      entriesReady: false,
+      entriesError: "",
       apiEntries: [],
       apiLoading: false,
       apiStatus: "",
@@ -113,6 +254,24 @@ const moodApp = Vue.createApp({
     };
   },
   computed: {
+    entriesDisabled() {
+      return this.entriesBusy || !this.entriesReady;
+    },
+    moodScale() {
+      const counts = [0, 0, 0, 0, 0];
+      for (const entry of this.moodEntries) {
+        counts[entry.mood - 1] += 1;
+      }
+      return counts.map((count, index) => {
+        const mood = index + 1;
+        return { mood, count, label: moodToLabel(mood) };
+      }).reverse();
+    },
+    lastEntryDate() {
+      return this.moodEntries.reduce((latest, entry) => (
+        entry.date > latest ? entry.date : latest
+      ), "");
+    },
     averageMoodSummary() {
       if (this.moodEntries.length === 0) {
         return "—";
@@ -125,10 +284,55 @@ const moodApp = Vue.createApp({
   },
   methods: {
     moodClass,
+    async loadEntries() {
+      try {
+        await migrateLocalStorage();
+        this.moodEntries = await getAllItems();
+        this.entriesReady = true;
+      } catch (error) {
+        this.entriesError = error instanceof MoodDatabaseOpenError
+          ? error.message
+          : "Не вдалося завантажити історію настрою. Перезавантажте сторінку.";
+        console.error("Не вдалося завантажити записи з IndexedDB:", error);
+      } finally {
+        this.entriesBusy = false;
+      }
+    },
+    async changeEntries(write) {
+      if (this.entriesDisabled) {
+        return false;
+      }
+      this.entriesBusy = true;
+      this.entriesError = "";
+
+      let saved = false;
+      try {
+        await write();
+        saved = true;
+        this.moodEntries = await getAllItems();
+      } catch (error) {
+        if (saved) {
+          this.entriesReady = false;
+          this.entriesError = "Зміну збережено. Перезавантажте сторінку, щоб оновити історію.";
+        } else {
+          this.entriesError = error instanceof MoodDatabaseOpenError
+            ? error.message
+            : "Не вдалося зберегти зміну. Спробуйте ще раз.";
+        }
+        console.error("Помилка операції з IndexedDB:", error);
+      } finally {
+        this.entriesBusy = false;
+      }
+      return saved;
+    },
     updateMood(id, mood) {
-      this.moodEntries = this.moodEntries.map((entry) =>
-        entry.id === id ? { ...entry, mood } : entry
-      );
+      const entry = this.moodEntries.find((item) => item.id === id);
+      if (entry && entry.mood !== mood) {
+        return this.changeEntries(() => updateItem({ ...entry, mood }));
+      }
+    },
+    removeEntry(id) {
+      return this.changeEntries(() => deleteItem(id));
     },
     async loadData() {
       this.apiLoading = true;
@@ -164,32 +368,26 @@ const moodApp = Vue.createApp({
     },
   },
   mounted() {
+    this.loadEntries();
     this.loadData();
   },
 }).mount("#mood-app");
 
-let nextMoodEntryId = moodApp.moodEntries.reduce((maxId, entry) => Math.max(maxId, entry.id), 0) + 1;
 const form = document.querySelector("#mood-form");
 
-// Обробник submit: скасовує перезавантаження сторінки, зчитує поля форми,
-// додає новий запис у реактивний масив, очищає форму та скидає лічильник символів
-form.addEventListener("submit", (event) => {
+// Після запису в IndexedDB та оновлення історії очищаємо форму.
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const date = form.querySelector("#mood-date").value;
   const mood = Number(form.querySelector("#mood-level").value);
   const note = form.querySelector("#mood-note").value.trim();
 
-  const newEntry = { id: nextMoodEntryId, date, mood, note };
-  nextMoodEntryId += 1;
-
-  moodApp.moodEntries.push(newEntry);
-
-  console.log("Додано запис:", newEntry);
-  console.log("Усього записів у масиві:", moodApp.moodEntries.length);
-
-  form.reset();
-  updateNoteCounter();
+  const saved = await moodApp.changeEntries(() => addItem({ date, mood, note }));
+  if (saved) {
+    form.reset();
+    updateNoteCounter();
+  }
 });
 
 const moodInput = form.querySelector("#mood-level");
