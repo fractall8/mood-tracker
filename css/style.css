@@ -217,7 +217,7 @@ main section + section {
   cursor: pointer;
 }
 
-.mood-form button:hover,
+.mood-form button:hover:not(:disabled),
 .refresh-button:hover:not(:disabled) {
   background-color: var(--accent-hover);
   border-color: var(--accent-hover);
@@ -227,7 +227,9 @@ main section + section {
   margin-bottom: var(--space-4);
 }
 
-.refresh-button:disabled {
+.mood-form button:disabled,
+.refresh-button:disabled,
+.card__delete:disabled {
   opacity: 0.6;
   cursor: wait;
 }
@@ -264,7 +266,8 @@ main section + section {
   margin-top: var(--space-3);
 }
 
-.card__rating select {
+.card__rating select,
+.card__delete {
   padding: var(--space-1) var(--space-2);
   font: inherit;
   color: var(--text);
@@ -273,7 +276,13 @@ main section + section {
   border-radius: var(--radius-md);
 }
 
-.card__rating select:focus-visible {
+.card__delete {
+  margin-inline-start: var(--space-2);
+  cursor: pointer;
+}
+
+.card__rating select:focus-visible,
+.card__delete:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
