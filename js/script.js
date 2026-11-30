@@ -8,6 +8,8 @@ const MOOD_MIGRATED_KEY = "moodEntriesMigrated";
 const MOOD_DB_NAME = "MoodTrackerDB";
 const MOOD_DB_VERSION = 1;
 const MOOD_STORE_NAME = "moodEntries";
+const MOOD_CHART_LIMIT = 7;
+const MOOD_CHART_ANIMATION_MS = 600;
 
 /**
  * @typedef {object} MoodEntryData
@@ -191,6 +193,64 @@ const labelToClass = {
 
 const moodClass = (mood) => labelToClass[moodToLabel(mood)] ?? "mood-neutral";
 
+// Малює кадр із нерухомою шкалою 1–5 і точками, що піднімаються від нижньої межі.
+function drawMoodChart(context, entries, progress, colors) {
+  const { width, height } = context.canvas;
+  context.clearRect(0, 0, width, height);
+  if (entries.length === 0) {
+    return;
+  }
+
+  const left = 42;
+  const right = width - 42;
+  const top = 18;
+  const bottom = height - 38;
+  const yForMood = (mood) => bottom - (mood - 1) * (bottom - top) / 4;
+  const { muted, accent, grid } = colors;
+
+  context.font = "18px system-ui";
+  context.fillStyle = muted;
+  context.strokeStyle = grid;
+  context.lineWidth = 1;
+  context.textAlign = "right";
+  context.textBaseline = "middle";
+  context.beginPath();
+  for (let mood = 1; mood <= 5; mood += 1) {
+    const y = yForMood(mood);
+    context.fillText(mood, left - 12, y);
+    context.moveTo(left, y);
+    context.lineTo(right, y);
+  }
+  context.stroke();
+
+  const points = entries.map((entry, index) => ({
+    x: entries.length === 1 ? width / 2 : left + index * (right - left) / (entries.length - 1),
+    y: bottom + (yForMood(entry.mood) - bottom) * progress,
+    label: entry.date.slice(5).split("-").reverse().join("."),
+  }));
+
+  context.strokeStyle = accent;
+  context.lineWidth = 3;
+  context.lineJoin = "round";
+  context.beginPath();
+  context.moveTo(points[0].x, points[0].y);
+  for (const point of points.slice(1)) {
+    context.lineTo(point.x, point.y);
+  }
+  context.stroke();
+
+  context.textAlign = "center";
+  for (const { x, y, label } of points) {
+    context.fillStyle = accent;
+    context.beginPath();
+    context.arc(x, y, 5, 0, 2 * Math.PI);
+    context.fill();
+
+    context.fillStyle = muted;
+    context.fillText(label, x, bottom + 20);
+  }
+}
+
 const MoodEntry = {
   props: {
     date: { type: String, required: true },
@@ -247,6 +307,8 @@ const moodApp = Vue.createApp({
       entriesBusy: true,
       entriesReady: false,
       entriesError: "",
+      moodChartAnimating: false,
+      moodChartReducedMotion: false,
       apiEntries: [],
       apiLoading: false,
       apiStatus: "",
@@ -256,6 +318,16 @@ const moodApp = Vue.createApp({
   computed: {
     entriesDisabled() {
       return this.entriesBusy || !this.entriesReady;
+    },
+    // Відбирає останні записи за датою. За однакових дат порядок визначає ID.
+    moodChartEntries() {
+      return [...this.moodEntries]
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+        .slice(-MOOD_CHART_LIMIT);
+    },
+    moodChartDescription() {
+      const ratings = this.moodChartEntries.map(({ date, mood }) => `${date} — ${mood} з 5`);
+      return `Графік динаміки настрою. ${ratings.join(", ")}`;
     },
     moodScale() {
       const counts = [0, 0, 0, 0, 0];
@@ -282,8 +354,73 @@ const moodApp = Vue.createApp({
       return `${average.toFixed(2)} — ${label} (${classifyWeek(average)})`;
     },
   },
+  watch: {
+    // Запускає анімацію лише тоді, коли оновлення історії змінює точки графіка.
+    moodChartEntries(entries, previousEntries) {
+      const chartChanged = entries.length !== previousEntries.length || entries.some((entry, index) => {
+        const previous = previousEntries[index];
+        return entry.id !== previous.id || entry.date !== previous.date || entry.mood !== previous.mood;
+      });
+      if (chartChanged) {
+        this.animateMoodChart(entries);
+      }
+    },
+  },
   methods: {
     moodClass,
+    stopMoodChartAnimation() {
+      if (this.moodChartFrame !== null) {
+        cancelAnimationFrame(this.moodChartFrame);
+        this.moodChartFrame = null;
+      }
+      this.moodChartAnimating = false;
+    },
+    toggleMoodChartAnimation() {
+      this.animateMoodChart(this.moodChartEntries, !this.moodChartAnimating);
+    },
+    updateMoodChartMotionPreference({ matches }) {
+      this.moodChartReducedMotion = matches;
+      if (matches && this.moodChartAnimating) {
+        this.animateMoodChart(this.moodChartEntries, false);
+      }
+    },
+    animateMoodChart(entries, animate = true) {
+      this.stopMoodChartAnimation();
+      const context = this.moodChartContext;
+      if (!context) {
+        return;
+      }
+
+      const styles = getComputedStyle(context.canvas);
+      const colors = {
+        muted: styles.getPropertyValue("--muted").trim(),
+        accent: styles.getPropertyValue("--accent").trim(),
+        grid: styles.getPropertyValue("--border-subtle").trim(),
+      };
+      if (entries.length === 0 || !animate || this.moodChartReducedMotion) {
+        drawMoodChart(context, entries, 1, colors);
+        return;
+      }
+
+      // Прогрес залежить від часу, тому тривалість однакова за різної частоти кадрів.
+      let startTime;
+      const drawFrame = (timestamp) => {
+        startTime ??= timestamp;
+        const progress = Math.min((timestamp - startTime) / MOOD_CHART_ANIMATION_MS, 1);
+        const easedProgress = 1 - (1 - progress) ** 3;
+        drawMoodChart(context, entries, easedProgress, colors);
+
+        if (progress < 1) {
+          this.moodChartFrame = requestAnimationFrame(drawFrame);
+        } else {
+          this.moodChartFrame = null;
+          this.moodChartAnimating = false;
+        }
+      };
+
+      this.moodChartAnimating = true;
+      this.moodChartFrame = requestAnimationFrame(drawFrame);
+    },
     async loadEntries() {
       try {
         await migrateLocalStorage();
@@ -368,8 +505,18 @@ const moodApp = Vue.createApp({
     },
   },
   mounted() {
+    this.moodChartContext = this.$refs.moodChart.getContext("2d");
+    this.moodChartFrame = null;
+    this.moodChartMotionPreference = matchMedia("(prefers-reduced-motion: reduce)");
+    this.updateMoodChartMotionPreference(this.moodChartMotionPreference);
+    this.moodChartMotionPreference.addEventListener("change", this.updateMoodChartMotionPreference);
     this.loadEntries();
     this.loadData();
+  },
+  // Скасовує запланований кадр і відписується від системного налаштування руху.
+  beforeUnmount() {
+    this.stopMoodChartAnimation();
+    this.moodChartMotionPreference.removeEventListener("change", this.updateMoodChartMotionPreference);
   },
 }).mount("#mood-app");
 

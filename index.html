@@ -61,6 +61,30 @@
         <section>
           <h2>Історія записів</h2>
 
+          <!-- Практикум 12, варіант 3. Canvas 2D для лінійного графіка настрою
+               за останні 7 записів з IndexedDB. Кожна точка відповідає оцінці від 1 до 5. -->
+          <div v-if="moodChartEntries.length" class="mood-chart-controls">
+            <h3>Динаміка настрою</h3>
+            <button
+              v-if="!moodChartReducedMotion"
+              type="button"
+              aria-controls="mood-chart"
+              @click="toggleMoodChartAnimation"
+            >
+              {{ moodChartAnimating ? 'Зупинити анімацію' : 'Повторити анімацію' }}
+            </button>
+          </div>
+          <canvas
+            id="mood-chart"
+            ref="moodChart"
+            v-show="moodChartEntries.length > 0"
+            width="600"
+            height="240"
+            role="img"
+            :aria-label="moodChartDescription"
+          >
+            Графік динаміки настрою
+          </canvas>
           <p v-if="entriesError" role="alert">{{ entriesError }}</p>
           <p v-else-if="!entriesReady" role="status">Завантаження історії…</p>
           <p v-else-if="moodEntries.length === 0">Записів ще немає.</p>
