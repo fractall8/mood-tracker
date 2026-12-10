@@ -1,5 +1,8 @@
 // Для цього практикуму я обрав Vue, бо ще з ним не працював, а React використовую вже давно.
 
+// Практикум 13, варіант 3. Обрано hash-маршрутизацію, щоб переходи працювали
+// і при відкритті index.html через file://.
+
 // Адреса мок-API: коментарі JSONPlaceholder трактуємо як записи настрою
 // (name — заголовок запису, body — текст нотатки, email — автор)
 const API_URL = "https://jsonplaceholder.typicode.com/comments?postId=1";
@@ -295,6 +298,7 @@ const MoodEntry = {
       >
         Видалити запис
       </button>
+      <slot></slot>
     </article>
   `,
 };
@@ -304,6 +308,7 @@ const moodApp = Vue.createApp({
   data() {
     return {
       moodEntries: [],
+      selectedEntryId: null,
       entriesBusy: true,
       entriesReady: false,
       entriesError: "",
@@ -318,6 +323,13 @@ const moodApp = Vue.createApp({
   computed: {
     entriesDisabled() {
       return this.entriesBusy || !this.entriesReady;
+    },
+    historyEntries() {
+      if (this.selectedEntryId === null) {
+        return this.moodEntries;
+      }
+      const entry = this.moodEntries.find((item) => item.id === this.selectedEntryId);
+      return entry ? [entry] : [];
     },
     // Відбирає останні записи за датою. За однакових дат порядок визначає ID.
     moodChartEntries() {
@@ -565,3 +577,89 @@ const updateNoteCounter = () => {
 
 // Обробник input на полі коментаря: оновлює лічильник на кожне натискання
 noteInput.addEventListener("input", updateNoteCounter);
+
+const routeView = document.querySelector("[data-route-view]");
+const navigationLinks = document.querySelectorAll(".site-nav [data-link]");
+
+// Зіставляє шляхи після # з функціями показу сторінок. :id позначає ID запису.
+const routes = [
+  { path: "/", view: () => showPage("home", "#/") },
+  { path: "/history", view: () => showPage("history", "#/history") },
+  { path: "/stats", view: () => showPage("stats", "#/stats") },
+  {
+    path: "/history/:id",
+    view: ({ id }) => showPage("history", "#/history", /^\d+$/.test(id) ? Number(id) : NaN),
+  },
+];
+
+function matchRoute(path) {
+  if (!path.startsWith("/")) {
+    return null;
+  }
+
+  let segments;
+  try {
+    segments = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return null;
+  }
+  for (const route of routes) {
+    const pattern = route.path.split("/").filter(Boolean);
+    if (pattern.length !== segments.length) {
+      continue;
+    }
+
+    const params = {};
+    const matches = pattern.every((part, index) => {
+      if (part.startsWith(":")) {
+        params[part.slice(1)] = segments[index];
+        return true;
+      }
+      return part === segments[index];
+    });
+    if (matches) {
+      return { view: route.view, params };
+    }
+  }
+  return null;
+}
+
+// Зберігаємо змонтовані блоки, щоб навігація не скидала введені дані форми.
+function showPage(page, activeHash = null, entryId = null) {
+  moodApp.selectedEntryId = entryId;
+  for (const section of routeView.querySelectorAll("[data-route-page]")) {
+    section.hidden = section.dataset.routePage !== page;
+  }
+
+  for (const link of navigationLinks) {
+    if (link.hash === activeHash) {
+      link.setAttribute("aria-current", "page");
+    } else {
+      link.removeAttribute("aria-current");
+    }
+  }
+}
+
+function renderRoute() {
+  const route = matchRoute(location.hash.slice(1) || "/");
+  if (route) {
+    route.view(route.params);
+  } else {
+    showPage("not-found");
+  }
+}
+
+document.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    return;
+  }
+
+  const link = event.target.closest("a[data-link]");
+  if (link) {
+    event.preventDefault();
+    location.hash = link.hash;
+  }
+});
+
+window.addEventListener("hashchange", renderRoute);
+renderRoute();
