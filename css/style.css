@@ -145,13 +145,33 @@ p {
   border-radius: 50%;
 }
 
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.site-nav a,
+.entry-link {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+
+.site-nav a[aria-current="page"] {
+  font-weight: 600;
+  text-decoration-thickness: 2px;
+}
+
+.card .entry-link {
+  display: block;
+  margin-top: var(--space-2);
+}
+
 .layout {
-  display: grid;
-  gap: var(--section-gap);
   padding-block: var(--space-5) var(--section-gap);
 }
 
-main section + section {
+main section:not([hidden]) ~ section:not([hidden]) {
   margin-top: var(--section-gap);
 }
 
@@ -350,33 +370,32 @@ main section + section {
   }
 }
 
-aside {
-  align-self: start;
+.mood-stats {
   padding: var(--space-5);
   background-color: var(--secondary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
 }
 
-aside h2 {
+.mood-stats h2 {
   font-size: var(--fs-h3);
 }
 
-aside h3 {
+.mood-stats h3 {
   margin-bottom: var(--space-1);
   font-size: var(--fs-body);
 }
 
-aside p,
+.mood-stats p,
 .mood-scale {
   margin-bottom: var(--space-5);
 }
 
-aside > :last-child {
+.mood-stats > :last-child {
   margin-bottom: 0;
 }
 
-aside time {
+.mood-stats time {
   white-space: nowrap;
 }
 
@@ -460,8 +479,6 @@ footer p:first-child {
   }
 
   .layout {
-    grid-template-columns: 3fr 1fr;
-    column-gap: var(--space-6);
     padding-block: var(--space-7);
   }
 }
