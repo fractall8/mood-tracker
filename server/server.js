@@ -3,7 +3,7 @@ const { readFile } = require("node:fs/promises");
 const { join } = require("node:path");
 const moodEntries = require("./data/mood-entries.json");
 
-const host = "127.0.0.1";
+const host = process.env.HOST ?? (process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
 const port = Number(process.env.PORT ?? 3000);
 
 // Роздаємо лише перелічені файли клієнта з кореня проєкту.

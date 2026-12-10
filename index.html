@@ -150,7 +150,7 @@
             >
               <h3>{{ entry.date }}</h3>
               <p class="card__mood">Настрій {{ entry.mood }} з 5</p>
-              <p>{{ entry.note }}</p>
+              <p v-text="entry.note"></p>
             </article>
           </div>
         </section>

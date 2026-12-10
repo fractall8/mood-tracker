@@ -280,7 +280,7 @@ const MoodEntry = {
         {{ date }}
         <span role="img" :aria-label="'Настрій ' + mood + ' з 5'">{{ emoji }}</span>
       </h3>
-      <p>{{ note }}</p>
+      <p v-text="note"></p>
       <label class="card__rating">
         Змінити оцінку
         <select :value="mood" :disabled="disabled" @change="changeMood">
