@@ -3,9 +3,7 @@
 // Практикум 13, варіант 3. Обрано hash-маршрутизацію, щоб переходи працювали
 // і при відкритті index.html через file://.
 
-// Адреса мок-API: коментарі JSONPlaceholder трактуємо як записи настрою
-// (name — заголовок запису, body — текст нотатки, email — автор)
-const API_URL = "https://jsonplaceholder.typicode.com/comments?postId=1";
+const API_URL = "/api/mood-entries";
 const MOOD_ENTRIES_STORAGE_KEY = "moodEntries";
 const MOOD_MIGRATED_KEY = "moodEntriesMigrated";
 const MOOD_DB_NAME = "MoodTrackerDB";
@@ -497,17 +495,12 @@ const moodApp = Vue.createApp({
         }
 
         const data = await response.json();
-        console.log("Отримано з API:", data);
+        if (!Array.isArray(data)) {
+          throw new TypeError("Очікувався масив записів настрою.");
+        }
 
-        // API не має оцінки настрою, тому використовуємо нейтральну оцінку 3.
-        this.apiEntries = data.map((item) => ({
-          id: item.id,
-          date: item.name,
-          mood: 3,
-          note: item.body,
-          author: item.email,
-        }));
-        this.apiStatus = `Завантажено записів: ${this.apiEntries.length}`;
+        this.apiEntries = data;
+        this.apiStatus = `Завантажено записів: ${data.length}`;
       } catch (error) {
         this.apiError = "Записи тимчасово недоступні. Натисніть «Оновити», щоб спробувати ще раз.";
         console.error(`Не вдалося завантажити записи з ${API_URL}:`, error);
